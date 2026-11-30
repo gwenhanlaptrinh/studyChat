@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+html, body, #root { height: 100%; }
+body { @apply bg-slate-100 text-slate-800; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+/* Định dạng câu trả lời Markdown của AI */
+.md p { margin: 0.25rem 0; }
+.md ul { list-style: disc; padding-left: 1.25rem; }
+.md ol { list-style: decimal; padding-left: 1.25rem; }
+.md strong { font-weight: 600; }
+.md code { @apply bg-slate-200 px-1 rounded text-sm; }
+
+/* Lật thẻ flashcard */
+.flip { perspective: 1000px; }
+.flip-inner { transition: transform 0.5s; transform-style: preserve-3d; position: relative; }
+.flip.flipped .flip-inner { transform: rotateY(180deg); }
+.flip-face { backface-visibility: hidden; position: absolute; inset: 0; }
+.flip-back { transform: rotateY(180deg); }

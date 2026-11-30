@@ -1,0 +1,17 @@
+# Thư viện (cài lại bằng npm install)
+node_modules/
+dist/
+
+# Biến môi trường chứa mật khẩu / API key - TUYỆT ĐỐI không commit
+.env
+
+# Dữ liệu sinh ra khi chạy
+backend/uploads/
+chroma_data/
+*.log
+
+# Hệ điều hành / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
