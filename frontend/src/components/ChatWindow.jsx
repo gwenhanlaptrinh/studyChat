@@ -27,8 +27,8 @@ export default function ChatWindow({
 
   // Cuộn xuống cuối khi có tin nhắn mới
   useEffect(() => {
-  bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-}, [lastId, aiThinking]);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lastId, aiThinking]);
 
   const emitTyping = (isTyping) => {
     getSocket()?.emit('typing', { conversationId: conversation.id, isTyping });

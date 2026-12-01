@@ -78,7 +78,7 @@ export default function MessageItem({ message: m, prev }) {
       {!mine && <div className="w-8">{!grouped && <Avatar name={isAI ? 'AI' : m.sender_name || '?'} url={m.sender_avatar} ai={isAI} size={32} />}</div>}
       <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'} ${wide ? 'w-full max-w-2xl' : 'max-w-[70%]'}`}>
         {!mine && !grouped && <span className="mb-0.5 text-xs text-slate-500">{isAI ? 'Trợ lý AI ✨' : m.sender_name}</span>}
-        <div className={`rounded-2xl px-4 py-2 ${bubble} ${wide ? 'w-full' : ''}`}>{body}</div>
+        <div className={`min-w-0 max-w-full break-words rounded-2xl px-4 py-2 ${bubble} ${wide ? 'w-full' : ''}`} style={{ overflowWrap: 'anywhere' }}>{body}</div>
         <span className="mt-0.5 text-[10px] text-slate-400">{timeLabel(m.created_at)}</span>
         {isAI && ['ai_answer', 'quiz', 'flashcard', 'summary'].includes(m.type) && <Rating messageId={m.id} />}
       </div>

@@ -4,6 +4,7 @@ import { query } from '../config/db.js';
 import { saveMessage } from '../services/messages.js';
 import { askRag, makeQuiz, makeFlashcards, summarizeChat, summarizeText, suggestReplies } from './rag.js';
 import { extractPages } from './ingest.js';
+import { friendlyError } from './gemini.js';
 
 export const HELP_TEXT = `Các lệnh của Trợ lý AI:
 • @AI <câu hỏi> — hỏi đáp dựa trên tài liệu của trường (có trích dẫn)
@@ -96,7 +97,7 @@ export async function handleAI({ io, socket, user, conversationId, text }) {
     console.error('[AI]', err);
     post(await saveMessage({
       conversationId, senderType: 'ai', type: 'text',
-      content: `⚠️ ${err.message || 'Trợ lý AI đang gặp sự cố, vui lòng thử lại.'}`,
+      content: `⚠️ ${friendlyError(err)}`,
     }));
   } finally {
     io.to(room).emit('ai:thinking', { conversationId, thinking: false });

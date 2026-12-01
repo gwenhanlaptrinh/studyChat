@@ -124,6 +124,8 @@ export async function generate(prompt, { system, json = false, temperature = 0.3
       } catch (err) {
         lastErr = err;
         console.warn(`[Gemini] ${model} lần ${attempt + 1}: ${errText(err).slice(0, 120)}`);
+        // Model không tồn tại / không dùng được với key này -> thử model kế tiếp
+        if (/404|NOT_FOUND/i.test(errText(err)) && idx < CHAT_MODELS.length - 1) break;
         if (!isRetryable(err)) throw err;
         // Còn model dự phòng -> chuyển sang model đó luôn (mỗi model có hạn mức riêng), không chờ
         if (idx < CHAT_MODELS.length - 1) break;
