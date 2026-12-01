@@ -53,6 +53,8 @@ export default function ChatPage() {
       setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       if (activeRef.current === conversationId) setActiveId(null);
     };
+    const onMembers = ({ conversationId, members }) =>
+      setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, members } : c)));
     const onPresence = ({ userId, online: on }) =>
       setOnline((prev) => {
         const next = new Set(prev);
@@ -74,6 +76,7 @@ export default function ChatPage() {
     s.on('message:new', onNew);
     s.on('conversation:new', onConvNew);
     s.on('conversation:deleted', onConvDeleted);
+    s.on('conversation:members', onMembers);
     s.on('online_users', (ids) => setOnline(new Set(ids)));
     s.on('presence', onPresence);
     s.on('typing', onTyping);
@@ -85,6 +88,7 @@ export default function ChatPage() {
       s.off('message:new', onNew);
       s.off('conversation:new', onConvNew);
       s.off('conversation:deleted', onConvDeleted);
+      s.off('conversation:members', onMembers);
       s.off('online_users');
       s.off('presence', onPresence);
       s.off('typing', onTyping);

@@ -3,14 +3,14 @@ import api from '../api';
 import Avatar from './Avatar';
 
 // Ô tìm kiếm người dùng; multi=true cho phép chọn nhiều người
-export default function UserPicker({ multi, selected = [], onChange, onPick }) {
+export default function UserPicker({ multi, selected = [], onChange, onPick, excludeIds = [] }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
 
   useEffect(() => {
-    const t = setTimeout(() => api.get(`/users/search?q=${encodeURIComponent(q)}`).then((r) => setResults(r.data)), 300);
+    const t = setTimeout(() => api.get(`/users/search?q=${encodeURIComponent(q)}`).then((r) => setResults(r.data.filter((u) => !excludeIds.includes(u.id)))), 300);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isSel = (u) => selected.some((s) => s.id === u.id);
   const toggle = (u) => onChange(isSel(u) ? selected.filter((s) => s.id !== u.id) : [...selected, u]);
@@ -40,7 +40,7 @@ export default function UserPicker({ multi, selected = [], onChange, onPick }) {
             {multi && <input type="checkbox" readOnly checked={isSel(u)} />}
           </button>
         ))}
-        {results.length === 0 && <p className="py-4 text-center text-sm text-slate-400">Không tìm thấy</p>}
+        {results.length === 0 && <p className="py-4 text-center text-sm text-slate-400">{excludeIds.length ? 'Không còn ai để thêm (mọi người đã ở trong nhóm)' : 'Không tìm thấy'}</p>}
       </div>
     </div>
   );

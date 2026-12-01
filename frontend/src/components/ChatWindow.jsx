@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Avatar from './Avatar';
 import MessageItem from './MessageItem';
+import EmojiPicker from './EmojiPicker';
 import { getSocket } from '../socket';
 
 const AI_COMMANDS = [
@@ -21,6 +22,7 @@ export default function ChatWindow({
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
   const fileRef = useRef(null);
+  const inputRef = useRef(null);
   const typingTimer = useRef(null);
   const isAiRoom = conversation.type === 'ai';
   const lastId = messages[messages.length - 1]?.id;
@@ -29,6 +31,18 @@ export default function ChatWindow({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [lastId, aiThinking]);
+
+  // Chèn emoji vào đúng vị trí con trỏ trong ô nhập
+  const insertEmoji = (emoji) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
 
   const emitTyping = (isTyping) => {
     getSocket()?.emit('typing', { conversationId: conversation.id, isTyping });
@@ -118,7 +132,9 @@ export default function ChatWindow({
         <div className="flex items-end gap-2">
           <button onClick={() => fileRef.current.click()} className="rounded-lg p-2 text-xl text-slate-500 hover:bg-slate-100" title="Đính kèm tệp">📎</button>
           <input ref={fileRef} type="file" hidden onChange={(e) => { e.target.files[0] && onSendFile(e.target.files[0]); e.target.value = ''; }} />
+          <EmojiPicker onPick={insertEmoji} />
           <textarea
+            ref={inputRef}
             rows={1} value={text} onChange={onChange}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
             placeholder={isAiRoom ? 'Hỏi Trợ lý AI...' : 'Nhập tin nhắn... (gõ @AI để gọi trợ lý)'}

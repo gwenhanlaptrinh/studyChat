@@ -30,7 +30,7 @@ async function buildConversation(conv, meId) {
     partner = members.find((m) => m.id !== meId) || null;
     name = partner?.full_name || 'Cuộc trò chuyện';
   }
-  return { id: conv.id, type: conv.type, name, partner, members, lastMessage: last || null, created_at: conv.created_at };
+  return { id: conv.id, type: conv.type, name, partner, members, created_by: conv.created_by, lastMessage: last || null, created_at: conv.created_at };
 }
 
 // Báo cho các thành viên (đang online) biết có cuộc trò chuyện mới và cho socket của họ vào phòng
@@ -106,28 +106,103 @@ router.get('/:id/files', wrap(async (req, res) => {
   ));
 }));
 
-// POST /api/conversations/:id/members { userIds: [] } -> thêm thành viên nhóm
+/* ================= QUẢN LÝ THÀNH VIÊN NHÓM =================
+   Vai trò: người tạo nhóm (conversations.created_by) = Trưởng nhóm
+            member_role = 'owner'  = Quản trị viên nhóm (có thể nhiều người)
+            member_role = 'member' = Thành viên
+   - Mọi thành viên được thêm người mới.
+   - Quản trị viên được xóa thành viên thường và đặt người khác làm quản trị viên.
+   - Chỉ Trưởng nhóm được gỡ quyền / xóa một quản trị viên. Không ai xóa được Trưởng nhóm. */
+
+async function getGroup(id) {
+  const [conv] = await query("SELECT * FROM conversations WHERE id = ? AND type = 'group'", [id]);
+  return conv;
+}
+async function getMemberRole(id, userId) {
+  const [row] = await query('SELECT member_role FROM conversation_members WHERE conversation_id = ? AND user_id = ?', [id, userId]);
+  return row?.member_role || null;
+}
+// Gửi danh sách thành viên mới cho cả phòng + 1 tin nhắn hệ thống
+async function broadcastMembers(req, id, text) {
+  const io = req.app.get('io');
+  const members = await getMembers(id);
+  io.to(`conv:${id}`).emit('conversation:members', { conversationId: id, members });
+  if (text) io.to(`conv:${id}`).emit('message:new', await saveMessage({ conversationId: id, senderType: 'system', content: text }));
+  return members;
+}
+
+// POST /api/conversations/:id/members { userIds: [] } -> thêm thành viên (bỏ qua người đã ở trong nhóm)
 router.post('/:id/members', wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const [conv] = await query("SELECT * FROM conversations WHERE id = ? AND type = 'group'", [id]);
-  if (!conv || !(await isMember(id, req.user.id))) return res.status(403).json({ message: 'Không có quyền' });
-  const ids = (req.body.userIds || []).map(Number).filter(Boolean);
-  for (const uid of ids) await query('INSERT IGNORE INTO conversation_members (conversation_id, user_id) VALUES (?, ?)', [id, uid]);
-  const io = req.app.get('io');
-  const msg = await saveMessage({ conversationId: id, senderType: 'system', content: `${req.user.full_name} đã thêm ${ids.length} thành viên` });
-  io.to(`conv:${id}`).emit('message:new', msg);
+  const conv = await getGroup(id);
+  if (!conv || !(await getMemberRole(id, req.user.id))) return res.status(403).json({ message: 'Không có quyền' });
+  const existing = new Set((await getMembers(id)).map((m) => m.id));
+  const ids = [...new Set((req.body.userIds || []).map(Number))].filter((uid) => uid && !existing.has(uid));
+  if (!ids.length) return res.status(400).json({ message: 'Những người này đã ở trong nhóm' });
+  for (const uid of ids) await query('INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)', [id, uid]);
+  const added = await query('SELECT full_name FROM users WHERE id IN (?)', [ids]);
   await notifyNewConversation(req, conv, ids);
-  res.json({ members: await getMembers(id) });
+  const members = await broadcastMembers(req, id, `${req.user.full_name} đã thêm ${added.map((u) => u.full_name).join(', ')} vào nhóm`);
+  res.json({ members });
+}));
+
+// PATCH /api/conversations/:id/members/:userId { role: 'owner' | 'member' } -> đặt / gỡ quản trị viên
+router.patch('/:id/members/:userId', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const target = Number(req.params.userId);
+  const role = req.body.role;
+  const conv = await getGroup(id);
+  if (!conv || !['owner', 'member'].includes(role)) return res.status(400).json({ message: 'Yêu cầu không hợp lệ' });
+  const myRole = await getMemberRole(id, req.user.id);
+  const targetRole = await getMemberRole(id, target);
+  const isCreator = conv.created_by === req.user.id;
+  if (myRole !== 'owner') return res.status(403).json({ message: 'Chỉ quản trị viên nhóm mới làm được' });
+  if (!targetRole) return res.status(404).json({ message: 'Người này không ở trong nhóm' });
+  if (target === conv.created_by) return res.status(403).json({ message: 'Không thể đổi quyền của Trưởng nhóm' });
+  if (role === 'member' && !isCreator) return res.status(403).json({ message: 'Chỉ Trưởng nhóm mới gỡ được quyền quản trị viên' });
+  await query('UPDATE conversation_members SET member_role = ? WHERE conversation_id = ? AND user_id = ?', [role, id, target]);
+  const [u] = await query('SELECT full_name FROM users WHERE id = ?', [target]);
+  const text = role === 'owner'
+    ? `${req.user.full_name} đã đặt ${u.full_name} làm quản trị viên nhóm`
+    : `${req.user.full_name} đã gỡ quyền quản trị viên của ${u.full_name}`;
+  res.json({ members: await broadcastMembers(req, id, text) });
+}));
+
+// DELETE /api/conversations/:id/members/:userId -> xóa (kick) thành viên khỏi nhóm
+router.delete('/:id/members/:userId', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const target = Number(req.params.userId);
+  const conv = await getGroup(id);
+  if (!conv) return res.status(404).json({ message: 'Không tìm thấy nhóm' });
+  const myRole = await getMemberRole(id, req.user.id);
+  const targetRole = await getMemberRole(id, target);
+  if (myRole !== 'owner') return res.status(403).json({ message: 'Chỉ quản trị viên nhóm mới xóa được thành viên' });
+  if (!targetRole) return res.status(404).json({ message: 'Người này không ở trong nhóm' });
+  if (target === req.user.id) return res.status(400).json({ message: 'Dùng nút "Rời nhóm" để tự rời' });
+  if (target === conv.created_by) return res.status(403).json({ message: 'Không thể xóa Trưởng nhóm' });
+  if (targetRole === 'owner' && conv.created_by !== req.user.id) {
+    return res.status(403).json({ message: 'Chỉ Trưởng nhóm mới xóa được quản trị viên' });
+  }
+  await query('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?', [id, target]);
+  const io = req.app.get('io');
+  io.in(`user:${target}`).socketsLeave(`conv:${id}`);
+  io.to(`user:${target}`).emit('conversation:deleted', { conversationId: id }); // nhóm biến mất phía người bị xóa
+  const [u] = await query('SELECT full_name FROM users WHERE id = ?', [target]);
+  res.json({ members: await broadcastMembers(req, id, `${req.user.full_name} đã xóa ${u.full_name} khỏi nhóm`) });
 }));
 
 // DELETE /api/conversations/:id/leave -> rời nhóm
 router.delete('/:id/leave', wrap(async (req, res) => {
   const id = Number(req.params.id);
-  await query("DELETE cm FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.conversation_id = ? AND cm.user_id = ? AND c.type = 'group'", [id, req.user.id]);
-  const io = req.app.get('io');
-  io.in(`user:${req.user.id}`).socketsLeave(`conv:${id}`);
-  const msg = await saveMessage({ conversationId: id, senderType: 'system', content: `${req.user.full_name} đã rời nhóm` });
-  io.to(`conv:${id}`).emit('message:new', msg);
+  if (!(await getGroup(id))) return res.status(404).json({ message: 'Không tìm thấy nhóm' });
+  await query('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?', [id, req.user.id]);
+  req.app.get('io').in(`user:${req.user.id}`).socketsLeave(`conv:${id}`);
+  // Nếu nhóm không còn quản trị viên nào -> tự chuyển quyền cho người tham gia sớm nhất
+  const [admin] = await query("SELECT 1 FROM conversation_members WHERE conversation_id = ? AND member_role = 'owner' LIMIT 1", [id]);
+  if (!admin) {
+    await query("UPDATE conversation_members SET member_role = 'owner' WHERE conversation_id = ? ORDER BY joined_at, user_id LIMIT 1", [id]);
+  }
+  await broadcastMembers(req, id, `${req.user.full_name} đã rời nhóm`);
   res.json({ ok: true });
 }));
 
